@@ -1,0 +1,263 @@
+{
+  "info": {
+    "name": "API Reservas de Salas (Hexagonal + JWT)",
+    "description": "CONFIGURACION: abre la coleccion > pestana Variables.\n- baseUrl: URL del backend desplegado en Render (sin / al final).\n- adminEmail / adminPassword: credenciales del admin de prueba (se entregan en el PDF, NO en el repo).\n\nLos requests de Login guardan el token automaticamente en adminToken y userToken. No hay que copiar nada a mano.\nOrden sugerido: ejecutar las carpetas de arriba hacia abajo.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://api-reservas-salas.onrender.com" },
+    { "key": "adminEmail", "value": "" },
+    { "key": "adminPassword", "value": "" },
+    { "key": "userEmail", "value": "estudiante.demo@correo.com" },
+    { "key": "userPassword", "value": "Demo12345" },
+    { "key": "adminToken", "value": "" },
+    { "key": "userToken", "value": "" },
+    { "key": "userId", "value": "" },
+    { "key": "reservationId", "value": "" },
+    { "key": "reservationDay", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Calcula una fecha 3 dias en el futuro para no chocar con la regla 'no reservar en el pasado'",
+          "const d = new Date(); d.setDate(d.getDate() + 3);",
+          "pm.collectionVariables.set('reservationDay', d.toISOString().slice(0, 10));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Estado",
+      "item": [
+        {
+          "name": "Health",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+        }
+      ]
+    },
+    {
+      "name": "1. Autenticacion",
+      "item": [
+        {
+          "name": "Login ADMIN (guarda adminToken)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 OK', () => pm.response.to.have.status(200));",
+            "pm.collectionVariables.set('adminToken', pm.response.json().access_token);"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Registro publico de USER",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 creado o 409 si ya existia', () => pm.expect([201, 409]).to.include(pm.response.code));",
+            "pm.test('Nunca devuelve la contrasena', () => pm.expect(pm.response.text()).to.not.include('password'));"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"full_name\": \"Estudiante Demo\",\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}" },
+            "url": "{{baseUrl}}/api/v1/auth/register"
+          }
+        },
+        {
+          "name": "Login USER (guarda userToken)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 OK', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.collectionVariables.set('userToken', j.access_token);",
+            "pm.collectionVariables.set('userId', j.user.id);"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}" },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Quien soy (USER)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "url": "{{baseUrl}}/api/v1/auth/me"
+          }
+        },
+        {
+          "name": "Sin token -> 401",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 sin token', () => pm.response.to.have.status(401));"
+          ] } }],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/auth/me" }
+        }
+      ]
+    },
+    {
+      "name": "2. Usuarios",
+      "item": [
+        {
+          "name": "Listar usuarios (ADMIN) -> 200",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}" }] },
+            "url": "{{baseUrl}}/api/v1/users"
+          }
+        },
+        {
+          "name": "Listar usuarios (USER) -> 403 RECHAZADO",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 por falta de permisos', () => pm.response.to.have.status(403));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "url": "{{baseUrl}}/api/v1/users"
+          }
+        },
+        {
+          "name": "Crear usuario (ADMIN)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"full_name\": \"Monitor Biblioteca\",\n  \"email\": \"monitor{{$randomInt}}@correo.com\",\n  \"password\": \"Monitor123\",\n  \"role\": \"USER\"\n}" },
+            "url": "{{baseUrl}}/api/v1/users"
+          }
+        },
+        {
+          "name": "Consultar mi usuario (USER)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "url": "{{baseUrl}}/api/v1/users/{{userId}}"
+          }
+        },
+        {
+          "name": "Actualizar mi nombre (USER)",
+          "request": {
+            "method": "PUT",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"full_name\": \"Estudiante Demo Actualizado\"\n}" },
+            "url": "{{baseUrl}}/api/v1/users/{{userId}}"
+          }
+        },
+        {
+          "name": "USER intenta hacerse ADMIN -> 403",
+          "request": {
+            "method": "PUT",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"role\": \"ADMIN\"\n}" },
+            "url": "{{baseUrl}}/api/v1/users/{{userId}}"
+          }
+        },
+        {
+          "name": "Eliminar usuario (ADMIN) - ejecutar al final",
+          "request": {
+            "method": "DELETE",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}" }] },
+            "url": "{{baseUrl}}/api/v1/users/{{userId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Reservas",
+      "item": [
+        {
+          "name": "Crear reserva (USER)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 creada', () => pm.response.to.have.status(201));",
+            "pm.collectionVariables.set('reservationId', pm.response.json().id);"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"room\": \"SALA-A\",\n  \"day\": \"{{reservationDay}}\",\n  \"start_time\": \"09:00\",\n  \"end_time\": \"11:00\",\n  \"purpose\": \"Estudiar para el parcial de calculo\"\n}" },
+            "url": "{{baseUrl}}/api/v1/reservations"
+          }
+        },
+        {
+          "name": "Reserva cruzada misma sala -> 409",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"room\": \"SALA-A\",\n  \"day\": \"{{reservationDay}}\",\n  \"start_time\": \"10:00\",\n  \"end_time\": \"12:00\",\n  \"purpose\": \"Reunion de semillero\"\n}" },
+            "url": "{{baseUrl}}/api/v1/reservations"
+          }
+        },
+        {
+          "name": "Reserva de 5 horas -> 422 regla",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"room\": \"SALA-B\",\n  \"day\": \"{{reservationDay}}\",\n  \"start_time\": \"08:00\",\n  \"end_time\": \"13:00\",\n  \"purpose\": \"Maraton de estudio\"\n}" },
+            "url": "{{baseUrl}}/api/v1/reservations"
+          }
+        },
+        {
+          "name": "Listar mis reservas (USER)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "url": "{{baseUrl}}/api/v1/reservations"
+          }
+        },
+        {
+          "name": "Listar todas filtrando (ADMIN)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}" }] },
+            "url": { "raw": "{{baseUrl}}/api/v1/reservations?room=SALA-A&status=ACTIVE", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reservations"], "query": [{ "key": "room", "value": "SALA-A" }, { "key": "status", "value": "ACTIVE" }] }
+          }
+        },
+        {
+          "name": "Consultar reserva por id",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "url": "{{baseUrl}}/api/v1/reservations/{{reservationId}}"
+          }
+        },
+        {
+          "name": "Reprogramar reserva (PUT)",
+          "request": {
+            "method": "PUT",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"room\": \"SALA-C\",\n  \"day\": \"{{reservationDay}}\",\n  \"start_time\": \"14:00\",\n  \"end_time\": \"15:30\",\n  \"purpose\": \"Taller de desarrollo web\"\n}" },
+            "url": "{{baseUrl}}/api/v1/reservations/{{reservationId}}"
+          }
+        },
+        {
+          "name": "Cancelar reserva (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "url": "{{baseUrl}}/api/v1/reservations/{{reservationId}}/cancel"
+          }
+        },
+        {
+          "name": "Eliminar reserva (DELETE)",
+          "request": {
+            "method": "DELETE",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}" }] },
+            "url": "{{baseUrl}}/api/v1/reservations/{{reservationId}}"
+          }
+        }
+      ]
+    }
+  ]
+}
