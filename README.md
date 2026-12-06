@@ -28,7 +28,7 @@ respetando las reglas del caso.
 
 | Operación | ADMIN | USER |
 |---|---|---|
-| Crear / listar / eliminar usuarios | OK | ❌ 403 |
+| Crear / listar / eliminar usuarios | OK | X 403 |
 | Ver / editar un usuario | cualquiera | solo a sí mismo (sin cambiar rol) |
 | Crear reserva | OK | OK (a su nombre) |
 | Ver / editar / cancelar / eliminar reserva | todas | solo las suyas |
